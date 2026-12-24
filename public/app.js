@@ -292,7 +292,8 @@ async function picture(r) {
 }
 
 // ---------- small windows ----------
-function ask(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); return new Promise(r => { sheet.querySelectorAll('button[value]').forEach(b => b.addEventListener('click', () => { sheet.close(); r(b.value); })); sheet.addEventListener('close', () => r(''), { once: true }); }); }
+// Answers only after the window has really closed. Otherwise a second window ("Are you sure?") gets cancelled by the first one closing.
+function ask(html) { let v = ''; sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.querySelectorAll('button[value]').forEach(b => b.addEventListener('click', () => { v = b.value; sheet.close(); })); return new Promise(r => sheet.addEventListener('close', () => r(v), { once: true })); }
 async function applyRule(i) {
   const time = s => s == null ? 'no timer' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; let p; try { p = await call('apply', { i }); } catch (e) { return ask(`<p>${trouble(e)}</p><button class="alt" value="">Close</button>`); }
   if (await ask(`<p class="big" style="margin:0">Change ${esc(p.title)}?</p><p class="small">Only the rest timers change.</p><ul class="rows">${p.change.map(c => `<li><span>${esc(short(c.name))}</span><b>${time(c.from)} to ${time(c.to)}</b></li>`).join('')}</ul><button class="go" value="yes">Change it in Hevy</button><button class="alt" value="">Leave it</button>`)) try { await call('apply', { i, yes: true }); play('lock'); go.rules(); } catch (e) { ask(`<p>${trouble(e)}</p><button class="alt" value="">Close</button>`); }

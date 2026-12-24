@@ -102,4 +102,7 @@ dialog .seg [aria-pressed=true]{background:var(--ink);color:#fff}a.go{display:gr
 @media(min-width:820px){.told,.log{max-width:760px;margin:auto}.log{min-height:min(760px,calc(100dvh - 56px))}.home h1{font-size:104px}.vote{max-width:760px;margin:auto}}
 @media(max-height:700px){.home .stage{min-height:96px}.myths button{min-height:66px;padding:10px 14px}.today .stage,.today:has(.todo) .stage{min-height:140px}.jury .stage{min-height:120px}}
 .today .dock{gap:8px}.today ol li{margin:3px 0}.today .link{padding:0;min-height:40px}.today .todo li{padding:1.5px 0;font-size:16px}.today .todo b{font-size:14.5px}
-@media(max-height:620px){.today .dock{position:sticky;bottom:0;z-index:2;max-width:none;width:auto;margin:14px calc(-1*var(--pad)) -18px;padding:10px var(--pad) calc(10px + env(safe-area-inset-bottom));background:#14171A}.today ol{font-size:15.5px}}
+@media(max-height:620px){.today .dock{position:sticky;bottom:0;z-index:2;max-width:none;width:auto;margin:14px calc(-1*var(--pad)) -18px;padding:10px var(--pad) calc(10px + env(safe-area-inset-bottom));background:rgba(20,23,26,.99)}.today ol{font-size:15.5px}}
+.home .on::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#7CE38B;margin-right:8px}.today .warn{margin:0}
+.today .dock:has(.warn) ol{display:none}dialog .rows button{min-height:44px}dialog .rows li{padding:4px 0}
+@media(max-height:620px){.home .stage{min-height:64px}.home h1{font-size:40px}.home .lead{font-size:17px;margin-top:6px}.myths{gap:7px}.myths button{min-height:50px;padding:8px 14px}.myths .big{font-size:23px}.home .links{margin:-6px 0}.home .dock{gap:6px}}

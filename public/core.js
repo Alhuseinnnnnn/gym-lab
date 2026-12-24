@@ -125,6 +125,7 @@ export function study(raw, routines, tz) {
 const cleanSet = s => ({ type: s.type || 'normal', weight_kg: s.weight_kg ?? null, reps: s.reps ?? null, distance_meters: s.distance_meters ?? null, duration_seconds: s.duration_seconds ?? null, custom_metric: s.custom_metric ?? null, ...(s.rep_range ? { rep_range: s.rep_range } : {}) });
 const cleanExercise = e => ({ exercise_template_id: e.exercise_template_id, superset_id: e.superset_id ?? e.supersets_id ?? null, rest_seconds: e.rest_seconds == null ? null : +e.rest_seconds, notes: e.notes || null, ...(e.pinned_notes ? { pinned_notes: e.pinned_notes } : {}), sets: e.sets.map(cleanSet) });
 const NOTE = 'Gym Lab: use this exact weight. Stop each set when you have one clean rep left. Type your reps here in Hevy.';
+const called = t => t.inPlace ? t.source.title : t.source.title + ' (Gym Lab)'; // the routine's name in Hevy
 export function write(test, sides) {
   const sets = (n, kg) => Array.from({ length: n }, () => ({ type: 'normal', weight_kg: kg || null, reps: null, distance_meters: null, duration_seconds: null, custom_metric: null }));
   const exercises = test.lifts.map(l => {
@@ -132,7 +133,7 @@ export function write(test, sides) {
     const side = sides?.[l.id], warm = e.sets.filter(s => s.type === 'warmup');
     return { ...e, notes: NOTE, ...(test.kind === 'rest' && side != null ? { rest_seconds: test.rest[side] } : {}), sets: [...warm, ...sets(test.sets, l.kg)] };
   });
-  return { title: test.inPlace ? test.source.title : test.source.title + ' (Gym Lab)', notes: test.source.notes || '', exercises };
+  return { title: called(test), notes: test.source.notes || '', exercises };
 }
 
 // ---------------------------------------------------------------- one person's lab
@@ -217,8 +218,9 @@ export class Lab {
   async sync() {
     const t = this.s.test; if (!t?.cur) return { news: null };
     const { workouts } = await this.hevy('GET', '/v1/workouts?page=1&pageSize=10');
-    const w = workouts.filter(x => x.routine_id === t.routine && Date.parse(x.start_time) >= t.cur.at - 6e5 && !t.seen.includes(x.id)).sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))[0];
-    if (!w) return { news: 'none' };
+    const at = x => Date.parse(x.start_time), all = workouts.filter(x => !t.seen.includes(x.id)).sort((a, b) => at(a) - at(b));
+    const ours = x => x.routine_id === t.routine || !x.routine_id && x.title === called(t), w = all.find(x => ours(x) && at(x) >= t.cur.at - 6e5);
+    if (!w) { const x = all.at(-1); return { news: 'none', newest: x ? { title: x.title, at: x.start_time, early: ours(x) } : null }; } // say what Hevy does have
     const news = this.read(w); t.seen.push(w.id); t.cur = null;
     if (t.auto && t.units.every(u => u.got.length >= 4)) t.sure = ['signal', 'same'].includes(judgeAuto(this.sides()).level); // looking after every workout is fair here, that's what the bets are for
     await this.save(this.s); return { news };
@@ -283,7 +285,7 @@ export class Lab {
     return {
       user, count, read: st?.read, hints: st?.hints, swing: st?.swing, logged: st?.logged.map(({ best, ...l }) => l), plans: st?.plans, rules: rules.map(r => ({ ...r, hold: hold(r) })), old: !(this.now() - this.s.readAt < 432e5),
       test: t && {
-        myth: t.myth, kind: t.kind, planId: t.planId, last: t.last, print: t.print, at: t.at, n: t.n, auto: t.auto, sure: !!t.sure, rest: t.rest, sets: t.sets, ask: t.ask, title: t.source.title, hevy: t.inPlace ? t.source.title : t.source.title + ' (Gym Lab)', lifts: t.lifts, voids: t.voids, done: this.done(), vote: t.vote, cur: t.cur?.sides || null,
+        myth: t.myth, kind: t.kind, planId: t.planId, last: t.last, print: t.print, at: t.at, n: t.n, auto: t.auto, sure: !!t.sure, rest: t.rest, sets: t.sets, ask: t.ask, title: t.source.title, hevy: called(t), link: t.routine, lifts: t.lifts, voids: t.voids, done: this.done(), vote: t.vote, cur: t.cur?.sides || null,
         rows: t.lifts.map(l => { const u = t.units.find(x => x.id === l.id) || t.units[0]; return { id: l.id, name: l.name, sides: u.plan.slice(0, u.got.length) }; })
       }
     };

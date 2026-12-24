@@ -192,3 +192,11 @@ test('a test from before the myths is dropped, and an old log is read again', as
 test('a small but proven difference counts for "weaker", not for "need"', () => {
   const g = Array.from({ length: 1 }, () => ({ side: [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0], val: [20, 21, 21.2, 20, 20, 21.1, 21, 20, 20.1, 21, 21, 20] })); assert.equal(judge(g).level, 'same'); assert.deepEqual([judge(g, 20000, true).level, judge(g, 20000, true).winner], ['signal', 1]);
 });
+test('no finished workout: it says what Hevy does have, and why it does not count', async () => {
+  const { H, lab } = await start('three'), t = lab.s.test; await lab.toss(); const name = lab.view().test.hevy;
+  let r = await lab.sync(); assert.equal(r.news, 'none'); assert.equal(r.newest.early, false); assert.ok(r.newest.title && Date.parse(r.newest.at)); assert.ok(lab.view().test.cur);
+  H.train(t.routine); const w = H.workouts.at(-1), right = w.start_time; w.start_time = new Date(t.cur.at - 36e5).toISOString(); r = await lab.sync(); assert.deepEqual([r.news, r.newest.early], ['none', true]); // before the flip
+  w.start_time = right; w.routine_id = 'another'; w.title = name; assert.equal((await lab.sync()).news, 'none'); // another routine with the same name
+  w.routine_id = null; assert.ok((await lab.sync()).news.kept); // Hevy may leave the routine out, then the name decides
+});
+test('the link opens this test’s own routine in Hevy', async () => { const { H, lab } = await start('one'), v = lab.view().test; assert.equal(H.routines.find(r => r.id === v.link).title, v.hevy); });

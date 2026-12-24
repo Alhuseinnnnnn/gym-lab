@@ -18,6 +18,7 @@ cable-fly|Cable Fly Crossover|chest|15
 db-fly|Chest Fly (Dumbbell)|chest|14
 chest-dip|Chest Dip|chest|0
 push-up|Push Up|chest|0
+around|Around The World|chest|6
 6A6C31A5|Lat Pulldown (Cable)|lats|60
 close-pulldown|Lat Pulldown, Close Grip (Cable)|lats|57.5
 pull-up|Pull Up|lats|0
@@ -25,7 +26,7 @@ chin-up|Chin Up|lats|0
 straight-arm|Straight Arm Pulldown (Cable)|lats|25
 pullover|Pullover (Machine)|lats|50
 55E6546F|Bent Over Row (Barbell)|upper_back|65
-cable-row|Seated Cable Row|upper_back|55
+cable-row|Seated Cable Row - V Grip (Cable)|upper_back|55
 db-row|Dumbbell Row|upper_back|32
 t-bar|T Bar Row|upper_back|45
 chest-row|Chest Supported Row (Machine)|upper_back|50
@@ -49,7 +50,7 @@ curl-cable|Bicep Curl (Cable)|biceps|27.5
 hammer|Hammer Curl (Dumbbell)|biceps|16
 preacher|Preacher Curl (Machine)|biceps|30
 incline-curl|Incline Curl (Dumbbell)|biceps|12
-pushdown|Triceps Pushdown (Cable)|triceps|30
+pushdown|Triceps Pushdown|triceps|30
 oh-triceps|Overhead Triceps Extension (Cable)|triceps|22.5
 skullcrusher|Skullcrusher (Barbell)|triceps|27.5
 close-bench|Close Grip Bench Press|triceps|60
@@ -126,16 +127,15 @@ export class PretendHevy {
   // How many times he can lift this weight: 9 at his usual weight, fewer when it's heavier.
   reps(id, kg) { const c = this.can[id] || 0; return !c || !kg ? 9 : 30 * (c * 1.3 / kg - 1); }
   // The invented lifter does today's Gym Lab workout. Hidden truth, picked to fit what studies find:
-  // more reps with longer rest, a bit stronger in the evening, and slower to recover from long light sets.
+  // more reps with longer rest, and a bit stronger in the evening.
   // lazy: exercises where he ignored the timer.
   train(routineId, side, lazy = []) {
     const { d } = this, r = this.routines.find(x => x.id === routineId); this.clock += 2 * DAY;
-    const at = new Date(this.clock); at.setHours(side === 0 ? 8 : 18, 5, 0, 0); this.heavy ||= {};
+    const at = new Date(this.clock); at.setHours(side === 0 ? 8 : 18, 5, 0, 0);
     this.workouts.push(this.workout(r, Math.max(+at, this.clock - DAY), 60, r.exercises.map(e => {
-      const work = e.sets.filter(s => s.type === 'normal'), check = work.length < 2 || !!work[1].rep_range, tired = lazy.includes(e.exercise_template_id) ? 1 : { 60: 1.6, 90: 1.3, 180: .45, 240: .3, 300: .22 }[e.rest_seconds] ?? 1, day = d.n(0, check ? .8 : .4);
-      const b = this.reps(e.exercise_template_id, work[0].weight_kg) + day + (side ? .5 : 0) + (check && this.heavy[e.exercise_template_id] ? 1.3 : 0), fade = [0, 1.3, 2.4, 3.2, 3.9].map(x => x * tired);
-      const out = work.map((s, i) => set(s.weight_kg, check && i ? s.rep_range.end : Math.min(30, Math.max(1, Math.round(b - (check ? 0 : fade[i]) + d.n(0, .3))))));
-      if (check) this.heavy[e.exercise_template_id] = work[1]?.rep_range?.end === 5;
+      const work = e.sets.filter(s => s.type === 'normal'), tired = lazy.includes(e.exercise_template_id) ? 1 : { 60: 1.6, 90: 1.3, 180: .45, 240: .3, 300: .22 }[e.rest_seconds] ?? 1, day = d.n(0, .4);
+      const b = this.reps(e.exercise_template_id, work[0].weight_kg) + day + (side ? .5 : 0), fade = [0, 1.3, 2.4, 3.2, 3.9].map(x => x * tired);
+      const out = work.map((s, i) => set(s.weight_kg, Math.min(30, Math.max(1, Math.round(b - fade[i] + d.n(0, .3))))));
       return [e, out];
     })));
     this.count++; this.clock = Math.max(this.clock, Date.parse(this.workouts.at(-1).end_time));

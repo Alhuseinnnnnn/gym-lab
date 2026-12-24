@@ -49,15 +49,18 @@ export async function makeScene(canvas) {
 
   // ---------- running things ----------
   const jobs = new Set(); let last = 0, awake = false, shake = 0, mode = '';
-  const wake = () => { if (!awake && !document.hidden) { awake = true; last = 0; requestAnimationFrame(frame); } };
+  const sharp = Math.min(devicePixelRatio, 3); let crisp = false;
+  const wake = () => { if (!awake && !document.hidden) { if (crisp) { crisp = false; gl.setPixelRatio(ratio); } awake = true; last = 0; requestAnimationFrame(frame); } };
   function frame(now) {
     const dt = last ? Math.min(.1, (now - last) / 1000) : .016; last = now;
     // A phone that can't keep up gets a softer picture, so the timing stays right.
-    slow = Math.max(0, slow + (dt > .03 ? 1 : -1)); if (slow > 18 && ratio > .7) { slow = 0; ratio = ratio > 1.4 ? 1.3 : ratio > 1 ? 1 : .7; gl.setPixelRatio(ratio); sun.shadow.mapSize.setScalar(ratio > 1 ? 1024 : 512); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    // Low Power Mode on iPhones draws 30 times a second on purpose, so only slower than that counts.
+    slow = Math.max(0, slow + (dt > .045 ? 1 : -1)); if (slow > 18 && ratio > .7) { slow = 0; ratio = ratio > 1.4 ? 1.3 : ratio > 1 ? 1 : .7; gl.setPixelRatio(ratio); sun.shadow.mapSize.setScalar(ratio > 1 ? 1024 : 512); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     for (const j of [...jobs]) j(dt);
     shake = Math.max(0, shake - dt * 3.2); const s = shake * shake * .16;
     cam.position.copy(eye).add(V((Math.random() - .5) * s, (Math.random() - .5) * s, 0)); cam.lookAt(look); gl.render(scene, cam);
-    if (jobs.size || shake > 0) requestAnimationFrame(frame); else awake = false;
+    if (jobs.size || shake > 0) return requestAnimationFrame(frame);
+    awake = false; if (sharp > ratio) { gl.setPixelRatio(sharp); gl.render(scene, cam); crisp = true; } // standing still: one last picture at full sharpness
   }
   document.addEventListener('visibilitychange', wake);
   const run = (secs, fn) => new Promise(done => { let t = 0; const j = dt => { t += dt; const k = Math.min(1, t / secs); fn(k, t); if (k === 1) { jobs.delete(j); done(); } }; jobs.add(j); wake(); });

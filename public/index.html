@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gym Lab</title>
+<meta name="claude:search" content="Gym Lab helps lifters test gym advice on their own body: 2 or 3 minutes of rest, morning or evening, heavy or light. You build a workout from a full exercise list, set the weights, flip 3D weight plates to pick each side, then a barbell tips to the side that got more reps. Bold blue and red screens with a sample lifter to try. A fair self-experiment or coin flip workout trial.">
+<meta name="description" content="Test gym advice on your own body. Is 3 minutes of rest better than 2? Find out in a few workouts.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#124A94">
+<link rel="preload" href="fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-bg="split">
+<div id="left"></div><div id="right"></div>
+<canvas id="gl" aria-hidden="true"></canvas>
+<header><button id="logo" class="plain">Gym Lab</button><span id="tag" hidden>Made-up data</span><button id="menu" class="plain" aria-haspopup="dialog">Menu</button></header>
+<main id="app"><section><h1>Is 3 minutes of rest better than 2?</h1><p class="lead">Test it on your own body.</p></section></main>
+<dialog id="sheet"></dialog>
+<div id="live" class="sr" aria-live="polite"></div>
+<noscript><p style="position:relative;padding:20px;color:#fff">Gym Lab needs JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

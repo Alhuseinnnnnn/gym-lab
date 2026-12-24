@@ -1,0 +1,32 @@
+name = "gym-lab"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+# Only our own short error lines are logged. Request logs stay off, because the login address holds a one-time code.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+[assets]
+directory = "public"
+run_worker_first = ["/login", "/oauth/*", "/api/*", "/hook"]
+
+[vars]
+HEVY_SITE = "https://hevy.com"
+HEVY_API = "https://api.hevyapp.com"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+# Secrets are never written here. Set them once with:
+#   npx wrangler secret put HEVY_CLIENT_ID
+#   npx wrangler secret put HEVY_CLIENT_SECRET
+#   npx wrangler secret put SESSION_SECRET      (any long random text)

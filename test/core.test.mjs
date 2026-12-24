@@ -1,0 +1,177 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { judge, judgeAuto, evidence, words, Lab, act, fingerprint, LENGTHS, LONGEST, catches, suggest, hold } from '../public/core.js';
+import { PretendHevy } from '../public/sample.js';
+
+const start = async (kind, { n, plan = 0, bet = 1, seed = 5, inPlace, lifts, sets, auto, rest, ...o } = {}) => {
+  const H = new PretendHevy({ seed, ...o }), lab = new Lab({}, (...a) => H.request(...a), () => {}, () => H.clock);
+  await lab.connect({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  const p = lab.view().plans[plan]; await lab.seal({ kind, plan: p.id, title: p.title, lifts: lifts || p.lifts, n: n || (kind === 'time' ? 12 : 4), bet, inPlace, sets, auto, rest });
+  return { H, lab };
+};
+const finish = async ({ H, lab }) => { let k = 0; while (!lab.done()) { await lab.toss(); H.train(lab.s.test.routine, lab.s.test.cur.sides.all ?? 1); await lab.sync(); assert.ok(++k < 20); if (lab.s.test.ask) await lab.follow({ no: [] }); } await lab.open(); return lab.s.rules[0]; };
+
+const flips = n => Array.from({ length: n / 2 }, () => Math.random() < .5 ? [0, 1] : [1, 0]).flat(), bell = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+test('the maths matches a hand count', () => {
+  // Six pairs, red better in all of them. Swapping inside pairs gives 2^6 = 64 orders, and only this one and its mirror are as extreme.
+  const r = judge([{ side: [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0], val: [20, 25, 26, 21, 19, 24, 25, 20, 22, 27, 24, 19] }]);
+  assert.deepEqual([r.gap, r.pairs, r.hit, r.all, r.winner, r.level], [5, 6, 2, 64, 1, 'signal']); assert.ok(r.lo > 0 && r.lo <= 5 && r.hi >= 5);
+});
+test('luck is only ever measured inside pairs', () => {
+  // Two pairs in each of 3 exercises: 2^6 orders. Shuffling freely would give 6^3 = 216, which is the wrong comparison.
+  assert.equal(judge(Array.from({ length: 3 }, () => ({ side: [0, 1, 1, 0], val: [1, 2, 3, 1] }))).all, 64);
+});
+test('a workout without its partner is left out', () => {
+  const g = { side: [0, 1, 1, 0], val: [20, 24, 25, 20] }, more = { side: [0, 1, 1, 0, 1], val: [20, 24, 25, 20, 99] }; assert.deepEqual(judge([g, g, g]), judge([more, more, more]));
+});
+test('no effect means a false alarm at most 1 time in 20, even while someone gets stronger and has good and bad days', () => {
+  let bad = 0; const N = 1500;
+  for (let k = 0; k < N; k++) { let mood = 0; const day = Array.from({ length: 4 }, (_, i) => (mood = .6 * mood + bell()) + i * 1.5); bad += judge(Array.from({ length: 5 }, () => ({ side: flips(4), val: day.map(d => Math.round(24 + d + bell())) })), 2000).winner != null; }
+  assert.ok(bad / N < .065, `${bad / N}`);
+});
+test('steady progress can be taken out', () => {
+  const side = [0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1], r = judge([{ side, val: side.map((s, i) => 20 + 2 * i + 3 * s) }]); assert.ok(Math.abs(r.steady - 3) < 1e-9); assert.ok(r.gap > 3.5);
+});
+test('the longest test is judged fast enough', () => {
+  const t = Date.now(), r = judge(Array.from({ length: 12 }, (_, k) => ({ side: flips(16), val: Array.from({ length: 16 }, (_, i) => 20 + (i * 7 + k) % 5) }))); assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`); assert.equal(r.exact, false); assert.ok(r.lo <= r.gap && r.gap <= r.hi);
+});
+test('too few pairs never claim a winner, and two workouts are always just a hint', () => {
+  const g = (L, n) => Array.from({ length: L }, () => ({ side: Array.from({ length: n }, (_, i) => i % 2), val: Array.from({ length: n }, (_, i) => 20 + 5 * (i % 2)) }));
+  assert.deepEqual([judge(g(12, 2)).level, judge(g(12, 2)).winner, judge(g(2, 4)).level, judge(g(3, 4)).level], ['hint', null, 'hint', 'signal']);
+  for (const L of [1, 3, 6, 12]) for (const n of LENGTHS) assert.equal(!catches(L, n), judge(g(L, n)).short, `${L}x${n}`);
+});
+for (const kind of ['rest', 'time', 'load']) test(`${kind}: runs to an answer with equal sides`, async () => {
+  const x = await start(kind), units = x.lab.s.test.units;
+  const r = await finish(x);
+  for (const u of units) for (let i = 0; i < u.plan.length; i += 2) assert.equal(u.plan[i] + u.plan[i + 1], 1); // one of each in every pair
+  assert.ok(r.lo <= r.gap && r.gap <= r.hi); assert.equal(r.rows.length, 9); assert.ok(r.rows.every(x => x.avg.every(v => v > 0)));
+});
+test('coming flips and scores never reach the browser before the end', async () => {
+  const { H, lab } = await start('rest'); await lab.toss(); H.train(lab.s.test.routine); await lab.sync();
+  const seen = JSON.stringify(lab.view());
+  assert.ok(!seen.includes('"plan"') && !seen.includes('secret') && !seen.includes('"got"'));
+  await assert.rejects(lab.open(), { code: 'early' });
+});
+test('the bet is locked and its fingerprint checks out', async () => {
+  const x = await start('rest', { bet: 0 }), print = x.lab.s.test.print;
+  await assert.rejects(x.lab.seal({ kind: 'rest', plan: 'routine-0001', lifts: [], n: 4, bet: 1 }), { code: 'busy' });
+  const r = await finish(x); assert.equal((await fingerprint(r.secret)).slice(0, 8), print); assert.equal(JSON.parse(r.secret).guess, '2 minutes'); assert.equal(JSON.parse(r.secret).counts, 'all 3 sets');
+});
+test('throwing twice changes nothing', async () => { const { lab } = await start('rest'); await lab.toss(); const a = JSON.stringify(lab.s.test.cur); await lab.toss(); assert.equal(JSON.stringify(lab.s.test.cur), a); });
+test('a different weight does not count and the same side comes back', async () => {
+  const { H, lab } = await start('rest'); await lab.toss(); const before = { ...lab.s.test.cur.sides };
+  H.train(lab.s.test.routine); const e = H.workouts.at(-1).exercises[0]; e.sets.forEach(s => s.weight_kg += 5);
+  const { news } = await lab.sync(); assert.equal(news.lost.length, 1); assert.equal(lab.s.test.voids, 1);
+  await lab.toss(); assert.equal(lab.s.test.cur.sides[e.exercise_template_id], before[e.exercise_template_id]);
+});
+test('the timer and weights land in the routine, and the original is untouched', async () => {
+  const H0 = new PretendHevy({ seed: 5 }), original = JSON.stringify(H0.routines[0]);
+  const { H, lab } = await start('rest'); await lab.toss(); const t = lab.s.test, r = H.routines.find(x => x.id === t.routine);
+  for (const e of r.exercises) { assert.equal(e.rest_seconds, t.cur.sides[e.exercise_template_id] ? 180 : 120); assert.equal(e.sets.filter(s => s.type === 'normal').length, 3); }
+  assert.equal(JSON.stringify(H.routines[0]), original); assert.equal(r.title, 'Upper Day (Gym Lab)');
+});
+test('a full free account can lend its own routine and gets it back', async () => {
+  await assert.rejects(start('rest', { full: true }), { code: 'full' });
+  const x = await start('rest', { full: true, inPlace: true }), was = new PretendHevy({ seed: 5 }).routines[0];
+  await x.lab.toss(); assert.notEqual(x.H.routines[0].exercises[0].rest_seconds, 150); await x.lab.quit();
+  assert.deepEqual(x.H.routines[0].exercises.map(e => [e.rest_seconds, e.sets.length, e.sets[1].reps]), was.exercises.map(e => [e.rest_seconds, e.sets.length, e.sets[1].reps]));
+});
+test('a proven rest time only changes the rest time', async () => {
+  const x = await start('rest'), r = await finish(x); r.winner = null; await assert.rejects(x.lab.apply({ i: 0, yes: true }), { code: 'bad' }); // nothing proven, nothing to write
+  r.winner = 1; const p = await x.lab.apply({ i: 0 });
+  assert.equal(p.change.length, 9); assert.equal(x.H.routines[0].exercises[0].rest_seconds, 150);
+  await x.lab.apply({ i: 0, yes: true }); assert.equal(x.H.routines[0].exercises[0].rest_seconds, 180); assert.equal(x.H.routines[0].exercises[0].sets.length, 4);
+});
+test('an empty account and a thin log do not break', async () => {
+  const H = new PretendHevy({ empty: true }), lab = new Lab({}, (...a) => H.request(...a)); await lab.connect({ tz: 'nonsense' });
+  assert.equal(lab.view().count, 0); assert.deepEqual(lab.view().logged, []); assert.deepEqual(lab.view().plans, []);
+  await assert.rejects(act(lab, 'wipe'), { code: 'bad' });
+});
+
+test('a practice run uses your own lifts, not your Hevy', async () => {
+  const H = new PretendHevy({ empty: true, seed: 5 }), p = { id: 'mine', title: 'My Day', lifts: [{ id: 'A', name: 'Dip (Weighted)', kg: 22.5 }, { id: 'B', name: 'Hack Squat', kg: 100 }] }; H.copy(p);
+  const lab = new Lab({ user: { unit: 'kg' }, tz: 'UTC', study: { hints: {}, logged: [], plans: [p] } }, (...a) => H.request(...a), () => {}, () => H.clock);
+  await lab.seal({ kind: 'load', bet: 1, plan: 'mine', lifts: p.lifts, n: 6 });
+  for (let i = 0; i < 40 && !lab.done(); i++) { await lab.toss(); H.train(lab.s.test.routine, 1); await lab.sync(); }
+  await lab.open(); assert.deepEqual(lab.s.rules[0].rows.map(r => r.name), ['Dip (Weighted)', 'Hack Squat']); assert.equal(lab.s.rules[0].n, 6);
+});
+
+test('any exercise and any weight can be tested, with no routine at all', async () => {
+  const H = new PretendHevy({ seed: 3 }), lab = new Lab({}, (...a) => H.request(...a), () => {}, () => H.clock); await lab.connect({ tz: 'UTC' });
+  const { list } = await lab.library(); assert.ok(list.length > 70 && list.some(e => e[1].startsWith('Pec Fly'))); assert.ok(new Set(list.map(e => e[0])).size === list.length);
+  const lifts = ['pec-fly', 'pull-up', 'hack-squat'].map((id, i) => ({ id, name: list.find(e => e[0] === id)[1], kg: [57.5, 0, 82.5][i] }));
+  await lab.seal({ kind: 'rest', bet: null, plan: null, title: 'Mine', lifts, n: 4 }); await lab.toss();
+  const r = H.routines.at(-1); assert.equal(r.title, 'Mine (Gym Lab)'); assert.deepEqual(r.exercises.map(e => e.sets.map(s => s.weight_kg)), [[57.5, 57.5, 57.5], [null, null, null], [82.5, 82.5, 82.5]]); assert.ok(r.exercises.every(e => [120, 180].includes(e.rest_seconds)));
+  await finish({ H, lab }); assert.deepEqual(lab.s.rules[0].rows.map(x => x.name), lifts.map(l => l.name));
+});
+test('changing the weight changes the sample lifter’s reps', async () => {
+  const H = new PretendHevy(), at = kg => H.reps('79D0BB3A', kg); assert.ok(Math.abs(at(72.5) - 9) < .01); assert.ok(at(60) > 14 && at(85) < 4);
+});
+test('bad workouts are refused', async () => {
+  const H = new PretendHevy(), lab = new Lab({}, (...a) => H.request(...a)); await lab.connect({ tz: 'UTC' }); const ok = { id: 'pec-fly', name: 'Pec Fly', kg: 50 }, a = { kind: 'rest', bet: 1, title: 'x', n: 4 };
+  for (const x of [{ lifts: [] }, { lifts: Array.from({ length: 13 }, (_, i) => ({ ...ok, id: 'e' + i })) }, { lifts: [ok, ok] }, { lifts: [{ ...ok, kg: -5 }] }, { lifts: [{ ...ok, kg: '50' }] }, { lifts: [{ ...ok, id: '../x' }] }, { lifts: [ok], n: 5 }, { lifts: [ok], n: 10 }, { lifts: [ok], sets: 1 }, { lifts: [ok], sets: '3' }, { lifts: [{ ...ok, kg: 0 }], kind: 'load' }, { lifts: [ok], inPlace: true }, {}]) await assert.rejects(lab.seal({ ...a, ...x }), { code: 'bad' });
+});
+test('skipping one exercise still counts a morning or evening workout', async () => {
+  const x = await start('time'), t = x.lab.s.test; await x.lab.toss(); x.H.train(t.routine, t.cur.sides.all); x.H.workouts.at(-1).exercises.pop();
+  const { news } = await x.lab.sync(); assert.deepEqual([news.kept, news.lost.length], [1, 1]); const r = await finish(x); assert.equal(r.rows.length, 9);
+});
+test('the number of sets is locked with the guess and decides what counts', async () => {
+  const { H, lab } = await start('rest', { sets: 2 }); await lab.toss(); const t = lab.s.test, r = H.routines.find(x => x.id === t.routine); assert.ok(r.exercises.every(e => e.sets.filter(s => s.type === 'normal').length === 2));
+  H.train(t.routine); const w = H.workouts.at(-1), work = w.exercises[0].sets.filter(s => s.type === 'normal'); w.exercises[0].sets.push({ ...work[0], reps: 50 }); w.exercises[1].sets.pop(); // one set too many, one too few
+  const { news } = await lab.sync(); assert.equal(news.lost.length, 1); assert.equal(t.units[0].got[0], work[0].reps + work[1].reps); assert.equal(JSON.parse(t.secret).counts, 'all 2 sets');
+  await assert.rejects(lab.seal({ kind: 'rest', plan: t.planId, lifts: t.lifts, n: 4, sets: 5, bet: 1 }), { code: 'busy' }); // no changing the rules half way
+});
+test('the timer question is asked once, and both views of the result are kept', async () => {
+  const x = await start('rest', { n: 4 }), { H, lab } = x, first = lab.s.test.lifts[0].id; let k = 0;
+  while (!lab.done()) { await lab.toss(); H.train(lab.s.test.routine); await lab.sync(); assert.equal(lab.view().test.ask.length, 9); await assert.rejects(lab.follow({ no: ['nope'] }), { code: 'bad' }); await lab.follow({ no: k++ ? [] : [first] }); await assert.rejects(lab.follow({ no: [] }), { code: 'none' }); }
+  await lab.open(); const r = lab.s.rules[0]; assert.equal(r.pairs, 18); assert.equal(r.follow.pairs, 17); assert.notEqual(r.follow.gap, r.gap);
+});
+test('not answering the timer question is never counted as following them', async () => {
+  const { H, lab } = await start('rest'); while (!lab.done()) { await lab.toss(); H.train(lab.s.test.routine); await lab.sync(); } await lab.open(); assert.equal(lab.s.rules[0].follow, null);
+});
+test('the real routine only changes when the timers were mostly followed', () => {
+  const r = { kind: 'rest', winner: 1, source: 'x', pairs: 18 }; assert.equal(hold({ ...r, follow: { pairs: 17 } }), ''); assert.match(hold({ ...r, follow: { pairs: 8 } }), /8 of 18/); assert.match(hold({ ...r, follow: null }), /didn’t say/); assert.equal(hold({ ...r, winner: null }), null); assert.equal(hold({ ...r, kind: 'time' }), null);
+});
+test('the next test is picked by fixed rules', () => {
+  const study = { hints: { rest: { n: 9, fade: 2.4 }, time: { n: [40, 50], pct: 2 }, load: {} }, plans: [{ id: 'a', title: 'Upper Day' }, { id: 'b', title: 'Lower Day' }] }, done = (kind, level = 'signal', n = 4) => ({ kind, level, n, source: 'a', title: 'Upper Day' });
+  assert.equal(suggest({ study }).kind, 'rest'); assert.equal(suggest({ study, rules: [done('rest')] }).kind, 'time');
+  assert.deepEqual((({ kind, n, plan }) => ({ kind, n, plan }))(suggest({ study, rules: [done('rest', 'hint')] })), { kind: 'rest', n: 6, plan: 'a' }); assert.equal(suggest({ study, rules: [done('time', 'hint', 2)] }).n, 12); assert.equal(suggest({ study, rules: [{ ...done('rest', 'hint'), lifts: [1, 2, 3] }] }).auto, true);
+  assert.equal(suggest({ study, rules: ['rest', 'time', 'load'].map(k => done(k)) }).plan, 'b');
+  assert.equal(suggest({ study: { ...study, hints: { rest: {}, time: { n: [0, 90] }, load: {} } }, rules: [done('rest')] }).kind, 'load'); // never trains in the morning
+});
+
+const pretend = (L, n, gap, sd = 1.7) => Array.from({ length: L }, () => { const side = flips(n); return { side, val: side.map(x => Math.round(24 + gap * x + sd * bell())) }; }), cut = (g, n) => g.map(u => ({ side: u.side.slice(0, n), val: u.val.slice(0, n) }));
+const firstStop = g => { for (let n = 4; n <= g[0].val.length; n++) { const r = judgeAuto(cut(g, n)); if (r.winner != null) return { n, r }; } return null; };
+test('the bets are fair: with no difference the score averages 1', () => {
+  // Every way three pairs can fall, for a few gaps. The average has to be exactly 1.
+  for (const d of [[1, 2, 5], [0, 3, 3], [7, 1, 4]]) { let s = 0; for (let i = 0; i < 8; i++) s += evidence([{ side: d.flatMap((_, j) => i >> j & 1 ? [0, 1] : [1, 0]), val: d.flatMap(x => [20, 20 + x]) }]); assert.ok(Math.abs(s / 8 - 1) < 1e-9); }
+});
+test('looking after every workout still gives a false alarm less than 1 time in 20', () => {
+  let bad = 0; const N = 1200; for (let k = 0; k < N; k++) bad += firstStop(pretend(6, LONGEST, 0)) != null; assert.ok(bad / N < .04, `${bad / N}`);
+});
+test('a clear difference stops the test early, on the right side, with a range that leaves out zero', () => {
+  let n = 0, early = 0; for (let k = 0; k < 200; k++) { const x = firstStop(pretend(9, LONGEST, 3)); if (!x) continue; n++; early += x.n < 9; assert.equal(x.r.winner, 1); assert.ok(x.r.lo > 0 && x.r.lo <= x.r.gap && x.r.hi >= x.r.gap && x.r.odds >= 20); } assert.ok(n > 190 && early > 180, `${n} ${early}`);
+});
+test('it never stops before 4 workouts and never claims a winner from a tiny workout', () => {
+  assert.equal(judgeAuto(pretend(12, 2, 30)).winner, null); assert.equal(judgeAuto(pretend(1, 4, 30)).winner, null);
+});
+test('the self-stopping test runs on real routines, says when it is sure and hides the score', async () => {
+  const x = await start('rest', { auto: true }), { H, lab } = x; let k = 0;
+  assert.equal(lab.s.test.units[0].plan.length, LONGEST); assert.match(JSON.parse(lab.s.test.secret).length, /stops when it is sure/);
+  while (!lab.done()) { await lab.toss(); H.train(lab.s.test.routine); await lab.sync(); await lab.follow({ no: [] }); k++; const v = JSON.stringify(lab.view()); assert.ok(!/"(plan|secret|got|odds|gap)"/.test(v)); if (k < 4) assert.equal(lab.view().test.sure, false); }
+  assert.ok(k >= 4 && k <= LONGEST); await lab.open(); const r = lab.s.rules[0]; assert.equal(r.auto, true); assert.equal(r.n, k - k % 2); if (k < LONGEST) assert.equal(r.winner, 1); assert.equal(r.follow.pairs, r.pairs);
+});
+test('a workout still waiting for its partner is left out when the test stops', async () => {
+  const { H, lab } = await start('rest', { auto: true }); for (let i = 0; i < 5; i++) { if (lab.done()) break; await lab.toss(); H.train(lab.s.test.routine); await lab.sync(); }
+  const t = lab.s.test; for (const u of t.units) { u.plan = u.plan.map((_, i) => i % 2); u.got = [20, 25, 20, 25, 99]; u.ok = [1, 1, 1, 1, 1]; } t.sure = true; await lab.open(); const r = lab.s.rules[0]; assert.deepEqual([r.gap, r.n, r.pairs, r.rows[0].avg], [5, 4, 18, [20, 25]]);
+});
+test('heavy or light can stop itself too', async () => { const r = await finish(await start('load', { auto: true, seed: 8 })); assert.ok(r.auto && r.n >= 4 && r.n <= LONGEST); });
+test('own rest times go into the routine, the words and the real routine', async () => {
+  const x = await start('rest', { rest: [90, 240], bet: 0 }); await x.lab.toss(); const t = x.lab.s.test, r = x.H.routines.find(q => q.id === t.routine); for (const e of r.exercises) assert.equal(e.rest_seconds, t.cur.sides[e.exercise_template_id] ? 240 : 90);
+  assert.deepEqual(words({ kind: 'rest', rest: [60, 90] }).sides, ['1 minute', '1½ minutes']); assert.deepEqual(words({ kind: 'rest', rest: [120, 180] }), words({ kind: 'rest' })); assert.equal(JSON.parse(t.secret).guess, '1½ minutes');
+  x.H.train(t.routine); await x.lab.sync(); await x.lab.follow({ no: [] }); const res = await finish(x); res.winner = 1; assert.equal((await x.lab.apply({ i: 0 })).change[0].to, 240);
+});
+test('settings that make no sense are refused', async () => {
+  const H = new PretendHevy(), lab = new Lab({}, (...a) => H.request(...a)); await lab.connect({ tz: 'UTC' }); const L = ['pec-fly', 'pull-up', 'hack-squat'].map(id => ({ id, name: id, kg: 50 })), a = { kind: 'rest', bet: 1, title: 'x', n: 4, lifts: L };
+  for (const x of [{ rest: [180, 120] }, { rest: [120, 120] }, { rest: [120, 121] }, { rest: [120] }, { rest: 'no' }, { auto: true, lifts: L.slice(1) }, { auto: true, kind: 'time' }]) await assert.rejects(lab.seal({ ...a, ...x }), { code: 'bad' });
+});
